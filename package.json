@@ -1,0 +1,11 @@
+{
+  "name": "catchup",
+  "private": true,
+  "scripts": {
+    "db:login": "npx supabase@latest login",
+    "db:link": "npx supabase@latest link",
+    "db:push": "npx supabase@latest db push",
+    "db:start": "npx supabase@latest start",
+    "db:stop": "npx supabase@latest stop"
+  }
+}

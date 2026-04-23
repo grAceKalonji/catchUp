@@ -1,0 +1,47 @@
+# =============================================================================
+# catchUp — backend (FastAPI) Python dependencies
+# =============================================================================
+#
+# Prerequisites (any machine):
+#   - Python 3.9, 3.10, or 3.11 (3.10+ recommended: best PyTorch / Whisper wheel support).
+#   - FFmpeg on your PATH for lesson transcription (https://ffmpeg.org/download.html).
+#
+# Install (from this directory):
+#   python3 -m venv .venv
+#   source .venv/bin/activate              # Windows: .venv\Scripts\activate
+#   pip install --upgrade pip
+#   pip install -r requirements.txt
+#
+# Configure:
+#   cp .env.example .env
+#   # Set SUPABASE_URL (https://<ref>.supabase.co), keys, JWT secret, Hugging Face token.
+#
+# Run:
+#   uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+#
+# Note: openai-whisper pulls PyTorch (large). First install can take several minutes.
+# =============================================================================
+
+# --- Web API ---
+fastapi==0.109.0
+uvicorn[standard]==0.27.0
+python-multipart==0.0.7
+python-dotenv==1.0.0
+pydantic>=2.5.0,<3
+pydantic-settings==2.1.0
+email-validator>=2.0.0,<3
+
+# --- Auth (JWT verification for Supabase access tokens) ---
+PyJWT==2.8.0
+
+# --- Supabase (service-role admin client on the server) ---
+supabase==2.3.0
+
+# --- HTTP (AI / external APIs) ---
+requests>=2.31.0,<3
+
+# --- File uploads ---
+aiofiles>=23.2.1,<24
+
+# --- Transcription (local Whisper; requires FFmpeg at runtime) ---
+openai-whisper==20231117

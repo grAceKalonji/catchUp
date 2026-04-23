@@ -1,0 +1,24 @@
+# =============================================================================
+# catchUp — root Python entry (backend only; frontend uses npm)
+# =============================================================================
+#
+# From repository root:
+#   cd backend
+#   python3 -m venv .venv
+#   source .venv/bin/activate              # Windows PowerShell: .venv\Scripts\Activate.ps1
+#   pip install --upgrade pip
+#   pip install -r requirements.txt
+#
+# Or one line from root (same result):
+#   pip install -r backend/requirements.txt
+#
+# Frontend (separate toolchain):
+#   cd frontend && npm install && npm run dev
+#
+# Supabase schema (optional):
+#   npm run db:login && npm run db:link && npm run db:push
+#
+# See backend/requirements.txt for FFmpeg / Python version notes.
+# =============================================================================
+
+-r backend/requirements.txt
