@@ -76,7 +76,7 @@ export default function LessonPacketReview() {
         </div>
       </div>
 
-      {packet?.status === 'draft' && (
+      {(packet?.status === 'draft' || packet?.status === 'pending') && (
         <div className="mb-6 px-4 py-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
           Review the summary, transcript, and quiz below. Once you're satisfied, click <strong>Approve & send to students</strong> — absent students will be notified and the packet will become visible to them.
         </div>

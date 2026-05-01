@@ -1,4 +1,5 @@
 import jwt
+import requests
 from typing import Optional
 
 from fastapi import Depends, HTTPException, Request, status
@@ -9,6 +10,35 @@ from app.config import get_settings
 DEV_BYPASS_USER_SUB = "00000000-0000-4000-8000-000000000001"
 
 bearer_optional = HTTPBearer(auto_error=False)
+
+
+def _verify_token_with_supabase(token: str, settings) -> Optional[dict]:
+    """Fallback verification for projects using non-HS256 JWT signing keys."""
+    try:
+        resp = requests.get(
+            f"{settings.supabase_url}/auth/v1/user",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "apikey": settings.supabase_service_role_key,
+            },
+            timeout=10,
+        )
+    except requests.RequestException:
+        return None
+
+    if resp.status_code != 200:
+        return None
+
+    user = resp.json() or {}
+    user_metadata = user.get("user_metadata") or {}
+    app_metadata = user.get("app_metadata") or {}
+    role = user_metadata.get("role") or app_metadata.get("role")
+    return {
+        "sub": user.get("id"),
+        "email": user.get("email"),
+        "user_metadata": user_metadata,
+        "role": role,
+    }
 
 
 def get_current_user(
@@ -43,11 +73,14 @@ def get_current_user(
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token expired")
     except jwt.InvalidTokenError:
+        fallback_user = _verify_token_with_supabase(token, settings)
+        if fallback_user and fallback_user.get("sub"):
+            return fallback_user
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=(
-                "Invalid token: try signing out and back in, or confirm backend SUPABASE_JWT_SECRET "
-                "matches your Supabase project (Settings → API → JWT Secret)."
+                "Invalid token: try signing out and back in. If this persists, ensure your backend "
+                "auth config matches your Supabase JWT signing mode."
             ),
         )
 

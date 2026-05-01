@@ -1,6 +1,8 @@
 import os
 import uuid
 import asyncio
+import shutil
+import logging
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, BackgroundTasks
@@ -11,6 +13,7 @@ from app.services import transcription, ai_processing
 from app.config import get_settings
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
+logger = logging.getLogger(__name__)
 
 ALLOWED_AUDIO_TYPES = {
     "audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/wave",
@@ -50,6 +53,15 @@ def _effective_audio_type(content_type: Optional[str], filename: Optional[str]) 
     return None
 
 
+def _response_data(resp):
+    """Safely extract `.data` from Supabase responses."""
+    if resp is None:
+        return None
+    if isinstance(resp, dict):
+        return resp.get("data")
+    return getattr(resp, "data", None)
+
+
 class CreateSessionRequest(BaseModel):
     class_id: str
     session_date: str  # ISO date string YYYY-MM-DD
@@ -74,7 +86,7 @@ def _assert_teacher_owns_session(session_id: str, teacher_id: str) -> dict:
         .maybe_single()
         .execute()
     )
-    session = result.data
+    session = _response_data(result)
     if not session:
         raise HTTPException(404, "Session not found")
     if session["classes"]["teacher_id"] != teacher_id:
@@ -87,7 +99,7 @@ def create_session(body: CreateSessionRequest, user=Depends(require_teacher)):
     client = get_admin_client()
     # Verify teacher owns this class
     cls = client.table("classes").select("id").eq("id", body.class_id).eq("teacher_id", user["sub"]).maybe_single().execute()
-    if not cls.data:
+    if not _response_data(cls):
         raise HTTPException(404, "Class not found")
 
     data = client.table("sessions").insert({
@@ -96,7 +108,10 @@ def create_session(body: CreateSessionRequest, user=Depends(require_teacher)):
         "had_absence": body.had_absence,
         "recording_status": "pending",
     }).execute()
-    return data.data[0]
+    created = _response_data(data) or []
+    if not created:
+        raise HTTPException(500, "Failed to create session")
+    return created[0]
 
 
 @router.post("/{session_id}/attendance", status_code=201)
@@ -115,7 +130,8 @@ def save_attendance(session_id: str, body: AttendanceRequest, user=Depends(requi
     has_absent = any(e.attendance_status == "absent" for e in body.attendance)
     client.table("sessions").update({"had_absence": has_absent}).eq("id", session_id).execute()
 
-    return {"saved": len(data.data)}
+    saved = _response_data(data) or []
+    return {"saved": len(saved)}
 
 
 @router.post("/{session_id}/recording", status_code=201)
@@ -186,6 +202,13 @@ def process_session(
     if session["recording_status"] != "uploaded":
         raise HTTPException(400, "No recording uploaded for this session")
 
+    # Whisper requires ffmpeg to decode uploaded audio/video containers.
+    if shutil.which("ffmpeg") is None:
+        raise HTTPException(
+            500,
+            "FFmpeg is not installed on the backend machine. Install ffmpeg and restart the backend.",
+        )
+
     # Check recording exists
     client = get_admin_client()
     rec = (
@@ -196,22 +219,27 @@ def process_session(
         .limit(1)
         .execute()
     )
-    if not rec.data:
+    rec_data = _response_data(rec) or []
+    if not rec_data:
         raise HTTPException(400, "Recording file not found")
 
-    file_path = rec.data[0]["file_path"]
+    file_path = rec_data[0]["file_path"]
 
     # Create lesson packet in "processing" state
     existing = client.table("lesson_packets").select("id").eq("session_id", session_id).maybe_single().execute()
-    if existing.data:
+    existing_data = _response_data(existing)
+    if existing_data:
         client.table("lesson_packets").update({"status": "processing"}).eq("session_id", session_id).execute()
-        packet_id = existing.data["id"]
+        packet_id = existing_data["id"]
     else:
         result = client.table("lesson_packets").insert({
             "session_id": session_id,
             "status": "processing",
         }).execute()
-        packet_id = result.data[0]["id"]
+        inserted = _response_data(result) or []
+        if not inserted:
+            raise HTTPException(500, "Failed to create lesson packet")
+        packet_id = inserted[0]["id"]
 
     background_tasks.add_task(_run_pipeline, packet_id, session_id, file_path)
     return {"status": "processing", "packet_id": packet_id}
@@ -228,12 +256,13 @@ def _run_pipeline(packet_id: str, session_id: str, file_path: str):
         summary = ai_processing.summarize(transcript)
         key_points = ai_processing.extract_key_points(transcript)
 
-        # Step 3: Save lesson packet in draft state so teacher can review before students see it
+        # Step 3: Save lesson packet in pending state (review-ready but not student-visible).
+        # Some deployed DBs may not yet have the optional 'draft' status migration applied.
         client.table("lesson_packets").update({
             "transcript": transcript,
             "summary": summary,
             "key_points_json": key_points,
-            "status": "draft",
+            "status": "pending",
         }).eq("id", packet_id).execute()
 
         # Step 4: Generate quiz
@@ -258,9 +287,9 @@ def _run_pipeline(packet_id: str, session_id: str, file_path: str):
         if question_rows:
             client.table("quiz_questions").insert(question_rows).execute()
 
-    except Exception as e:
+    except Exception:
         client.table("lesson_packets").update({"status": "failed"}).eq("id", packet_id).execute()
-        raise
+        logger.exception("Lesson packet pipeline failed for session %s", session_id)
 
 
 @router.get("/{session_id}/lesson-packet")
@@ -268,6 +297,7 @@ def get_lesson_packet(session_id: str, user=Depends(require_teacher)):
     _assert_teacher_owns_session(session_id, user["sub"])
     client = get_admin_client()
     data = client.table("lesson_packets").select("*").eq("session_id", session_id).maybe_single().execute()
-    if not data.data:
+    packet = _response_data(data)
+    if not packet:
         raise HTTPException(404, "Lesson packet not found")
-    return data.data
+    return packet

@@ -223,6 +223,7 @@ export default function SessionManager() {
 
   const hasRecording = session.recording_status === 'uploaded'
   const packetStatus = packet?.status
+  const isReviewReady = Boolean(packet?.transcript && packet?.summary) && packetStatus !== 'failed'
 
   return (
     <div className="max-w-2xl">
@@ -390,7 +391,7 @@ export default function SessionManager() {
       <Card className="mb-4">
         <CardHeader>
           <div className="flex items-center gap-2">
-            <StepDot done={packetStatus === 'draft' || packetStatus === 'ready'} number={2} />
+            <StepDot done={isReviewReady || packetStatus === 'ready'} number={2} />
             <h2 className="text-sm font-semibold text-slate-700">Generate lesson packet</h2>
           </div>
         </CardHeader>
@@ -400,7 +401,7 @@ export default function SessionManager() {
               <Spinner size="sm" />
               AI is processing the recording… this may take a minute.
             </div>
-          ) : packetStatus === 'draft' ? (
+          ) : isReviewReady ? (
             <div className="space-y-3">
               <p className="text-sm text-amber-600 font-medium flex items-center gap-2">
                 <CheckIcon className="h-4 w-4" /> AI generation complete — review before sending to students

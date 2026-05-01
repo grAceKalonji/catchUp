@@ -36,6 +36,7 @@ PyJWT==2.8.0
 
 # --- Supabase (service-role admin client on the server) ---
 supabase==2.3.0
+gotrue==2.4.4
 
 # --- HTTP (AI / external APIs) ---
 requests>=2.31.0,<3
